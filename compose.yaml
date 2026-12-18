@@ -7,4 +7,4 @@ services:
     init: true
     volumes:
       # Dataset must be owned by uid/gid 568. Contains secrets.py, bot.persist, session.json
-      - /mnt/YOUR_POOL/apps/outline-tg-bot/data:/home/botuser/data
+      - /mnt/YOUR_POOL/apps/outline-tg-bot:/home/botuser/data
