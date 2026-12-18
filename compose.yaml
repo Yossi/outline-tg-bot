@@ -1,0 +1,10 @@
+services:
+  outline-tg-bot:
+    image: ghcr.io/yossi/outline-tg-bot:latest
+    container_name: outline-tg-bot
+    restart: unless-stopped
+    user: "568:568"
+    init: true
+    volumes:
+      # Dataset must be owned by uid/gid 568. Contains secrets.py, bot.persist, session.json
+      - /mnt/YOUR_POOL/apps/outline-tg-bot/data:/home/botuser/data
