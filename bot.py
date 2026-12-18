@@ -1,7 +1,7 @@
 '''Telegram bot that (primarily) attempts to perform url hacks to get around paywalls'''
 
 
-__version__ = '2.17.1'
+__version__ = '2.17.2'
 
 
 import asyncio
@@ -39,7 +39,7 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
     '''Log the error and send a telegram message to notify the developer.'''
     logger.error(msg="Exception while handling an update:", exc_info=context.error)
 
-    if not update:
+    if not isinstance(update, Update):
         return
 
     trace = "".join(traceback.format_exception(None, context.error, context.error.__traceback__))
@@ -181,6 +181,7 @@ async def say(text: str, update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         logging.info(f'bot said:\n{text}')
         sent_message = await context.bot.send_message(chat_id=update.effective_message.chat_id, text=text, parse_mode=ParseMode.HTML, disable_web_page_preview=True, disable_notification=True)
         return sent_message.message_id
+    return None
 
 
 async def edit(text: str, message_id: int, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int | None:
@@ -194,6 +195,7 @@ async def edit(text: str, message_id: int, update: Update, context: ContextTypes
             logging.info('no change')
     else:
         await delete(message_id, update, context)
+    return None
 
 
 async def delete(message_id: int, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -231,7 +233,7 @@ def response_record_remove(message_id: int, context: ContextTypes.DEFAULT_TYPE) 
     context.chat_data['response text record'] = response_text_record
 
 
-def get_url(text: str) -> str:
+def get_url(text: str | None) -> str:
     extractor = URLExtract()
     extractor.update_when_older(7)  # Gets up-to-date list of TLDs from iana.org every 7 days
     if text and (urls := extractor.find_urls(text, check_dns=True)):
@@ -293,10 +295,10 @@ async def add_bypasses(update: Update, context: ContextTypes.DEFAULT_TYPE, url: 
 
     MIN_EDIT_INTERVAL = 1  # seconds between edits of the same message, to stay clear of telegram's rate limit
 
-    results = [None] * len(bypasses)
+    results: list[str | None] = [None] * len(bypasses)
 
     def render() -> str:
-        return '\n\n'.join(link(results[i], bp_texts[i]) for i in range(len(results)) if results[i])
+        return '\n\n'.join(link(result, text) for result, text in zip(results, bp_texts) if result)
 
     with get_session() as session:
         session.refresh()
@@ -346,6 +348,7 @@ async def rick_roll(url: str, session: httpcloak.Session) -> str | None:
 
     if is_april_fools():
         return 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    return None
 
 
 @timer
@@ -372,6 +375,7 @@ async def archive_is(url: str, session: httpcloak.Session) -> str | None:
         r = await session.get_async(f'https://archive.is/timemap/{url}')
         if r.status_code == 200:
             return f'https://archive.is/newest/{url}'
+        return None
 
     archive_is_url = await check_archive_is(url)
     if not archive_is_url:
@@ -388,13 +392,14 @@ async def ghostarchive(url: str, session: httpcloak.Session) -> str | None:
     r = await session.get_async(ghostarchive_url)
     r.raise_for_status()
     if 'No archives for that site.' in r.text:
-        return
+        return None
     start = r.text.find('<a href="/archive/')
-    if start == -1: return
+    if start == -1: return None
     end = r.text.find('">', start)
     path = r.text[start+len('<a href="'):end]
     if path:
         return f'https://ghostarchive.org{path}'
+    return None
 
 
 @timer
@@ -404,7 +409,7 @@ async def megalodon(url: str, session: httpcloak.Session) -> str | None:
     r = await session.get_async(f'https://megalodon.jp/pc/main?url={url}')
     r.raise_for_status()
     start = r.text.find('<a href="https://megalodon.jp/20')
-    if start == -1: return
+    if start == -1: return None
     end = r.text.find('" target="_top"', start)
     megalodon_url = r.text[start+len('<a href="'):end]
     return megalodon_url
@@ -468,6 +473,7 @@ async def lite_mode(url: str, session: httpcloak.Session) -> str | None:
         r = await session.get_async(lite_url)
         if r.status_code == 200:
             return lite_url
+    return None
 
 
 @timer
@@ -479,6 +485,7 @@ async def twitter(url: str, session: httpcloak.Session) -> str | None:
         if '/status/' in url_parts.path:
             tweet_id = url_parts.path.split('/')[-1]
             return url_parts._replace(netloc='platform.twitter.com', path='/embed/Tweet.html', query=f'id={tweet_id}').geturl()
+    return None
 
 
 @timer
@@ -487,6 +494,7 @@ async def nitter(url: str, session: httpcloak.Session) -> str | None:
     '''Converts twitter links to a randomly chosen instance of nitter'''
     if get_domain(url) in ('twitter.com', 'fxtwitter.com', 'x.com'):
         return urlsplit(url)._replace(netloc='twiiit.com').geturl()
+    return None
 
 
 # main thing
@@ -503,12 +511,12 @@ async def incoming(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     for entity in update.effective_message.entities:
         if entity.type in ['text_link']:
-            entity_url = entity.url if entity.type == 'text_link' else ' '
+            entity_url = entity.url or ' '
             break
     else:
         entity_url = ' '
 
-    incoming_text = update.effective_message.text + ' ' + entity_url
+    incoming_text = (update.effective_message.text or '') + ' ' + entity_url
     old_text = response_text_record.get(incoming_id, '')
     if incoming_text == old_text:
         logging.info('GOT YOU! GTFO here with your broken reactions')
@@ -605,7 +613,7 @@ async def include(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return f"Added {domain}"
 
     if update.effective_message.reply_to_message:  # Add domain by replying to a message
-        incoming_text = update.effective_message.reply_to_message.text
+        incoming_text = update.effective_message.reply_to_message.text or ''
         incoming_id = update.effective_message.reply_to_message.message_id
         url = get_url(incoming_text)
         domain = get_domain(url)
