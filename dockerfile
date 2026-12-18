@@ -1,5 +1,5 @@
 # glibc-based image on purpose: httpcloak ships a native library, and slim (Debian) is the safest target for it
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
